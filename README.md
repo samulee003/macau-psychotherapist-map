@@ -74,6 +74,17 @@ open scripts/preview.html        # 人工校驗座標
 Chrome、補上 `zh-HK` locale 與澳門時區也無效 —— 卡的是 IP 信譽，不是瀏覽器指紋。
 家用網路 IP 則可正常存取。
 
+### 與統計局官方人數交叉比對（選填）
+
+data.gov.mo 開放數據有統計暨普查局的「心理治療師」年度人數 API（只有人數，
+沒有名冊，無法取代採集）。設定 APPCODE 後，`validate.py` 會自動取最新年度人數
+與 `data.json` 比對，落差超過 25% 時發出警告（不影響退出碼）：
+
+```bash
+export DSEC_APPCODE=<data.gov.mo 的 APPCODE>   # 勿寫進程式碼；CI 用 secrets.DSEC_APPCODE
+python3 scripts/validate.py
+```
+
 因此 `update_data.yml` 已移除每週排程（留下手動觸發），採集改為本機進行。
 
 ### 從瀏覽器匯出的 CSV 匯入（不需 Playwright）

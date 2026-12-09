@@ -50,7 +50,7 @@
 │   ├── scrape.py           # Playwright Stealth 模擬瀏覽器抓取衛生局官網 → raw.json
 │   ├── geocode.py          # 地址→座標（高德 Web 服務） → geocoded.json
 │   ├── build_data.py       # 去重/合併/分類 → data/data.json
-│   ├── validate.py         # 資料完整性校驗（支援 --baseline 漂移守衛）
+│   ├── validate.py         # 資料完整性校驗（--baseline 漂移守衛；有 DSEC_APPCODE 時比對統計局官方人數）
 │   └── preview.html        # 座標人工校驗頁（獨立，不依賴 Vite）
 └── docs/data-sources.md    # 資料來源與採集流程說明
 ```
