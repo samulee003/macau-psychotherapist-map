@@ -92,6 +92,9 @@ jobs:
           python scripts/build_data.py
 
       - name: Validate Data (with drift guard)
+        env:
+          # 選填：設了 secrets.DSEC_APPCODE 就與統計局官方年度人數交叉比對（只發警告）
+          DSEC_APPCODE: ${{ secrets.DSEC_APPCODE }}
         run: |
           # --baseline：若治療師/地點數量較上一版驟減 >30%，
           # 視為採集異常（如官網改版），使 job 失敗以阻止髒資料進版

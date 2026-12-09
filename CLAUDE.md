@@ -24,6 +24,7 @@ npx vitest run -t "往返轉換"              # 單一測試（依 describe/it �
 
 python3 scripts/validate.py                          # 資料完整性校驗
 python3 scripts/validate.py --baseline <舊 data.json> # 加上漂移守衛（數量驟減 >30% 即失敗）
+DSEC_APPCODE=<appcode> python3 scripts/validate.py   # 另與統計局官方年度人數比對（落差 >25% 只發警告）
 ```
 
 CI（`.github/workflows/ci.yml`）跑的就是 `npm test` → `npm run build` → 檢查 `dist/data/data.json` 與

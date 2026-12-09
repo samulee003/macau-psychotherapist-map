@@ -82,6 +82,7 @@
 - **附近優先**：Geolocation（WGS-84）→ `wgs84ToGcj02` 轉換後與高德座標比距離。澳門地區不轉換會偏數十至數百米。
 - **分析隱私**：Vercel Analytics 停止上報搜尋詞內容，只記 `search_used` 行為 — 心理健康網站搜尋詞屬敏感資料。
 - **資料漂移守衛**：`validate.py --baseline` 若治療師/地點數驟減 >30% 即失敗，防止官網改版導致每週自動更新靜默寫入殘缺資料；workflow 失敗自動開 issue 通知。
+- **統計局官方人數比對（2026-12）**：data.gov.mo 的「心理治療師」資料集（統計暨普查局）只有年度人數，**沒有名冊**，無法取代採集。API 是 `POST https://dsec.apigateway.data.gov.mo/public/KeyIndicator/Psychotherapist`，header `Authorization: APPCODE <code>`（GET 會回 404 "API not found"）；資料集頁的 `api.data.gov.mo/document/download/...` 只給 metadata 的 readme.json。`validate.py` 在有 `DSEC_APPCODE` 環境變數時比對最新年度人數，落差 >25% 只發警告 —— 官方是年度統計，與名冊快照口徑不同（例：2025 年官方 85，data.json 91）。
 - **AI prompt 瘦身**：system prompt 的地點清單從全欄位 JSON 縮為 `id|名稱|分類` 索引，電話/診時/地址改由工具按需查詢，大幅降低每輪 token 消耗。
 - **PWA**：manifest + Service Worker（stale-while-revalidate），資料僅數百 KB，離線可用成本極低。
 

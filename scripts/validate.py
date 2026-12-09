@@ -13,13 +13,23 @@ validate.py — 校驗 data.json 的完整性與一致性。
        --baseline <舊 data.json 路徑>
        若治療師或地點數量相較基準線驟減超過 30%，判定為採集異常
        （如官網改版導致解析失敗），以錯誤退出，阻止自動更新覆蓋好資料。
+    8. （可選）與統計局官方年度人數交叉比對：
+       設定環境變數 DSEC_APPCODE 即自動啟用（--no-official 可關閉）。
+       呼叫 data.gov.mo 開放數據 API（統計暨普查局 KeyIndicator「心理治療師」），
+       取最新年度人數與 data.json 的治療師數比較，落差超過 25% 時發出警告。
+       只發警告、不判錯誤：官方數字是年度統計，口徑（統計時點、是否含
+       已註銷者）與名冊快照不同，小幅落差是常態。API 失敗時同樣只略過。
 
 非零退出碼代表有錯誤；警告不影響退出碼。
 """
 
 import argparse
 import json
+import os
+import re
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "data.json"
@@ -66,9 +76,63 @@ def check_drift(baseline_path, therapists, locations):
     return errors
 
 
+# 官方人數交叉比對：統計暨普查局 KeyIndicator API（data.gov.mo 開放數據）
+# 只接受 POST；GET 會回 404 "API not found"。
+# APPCODE 屬憑證，只能來自環境變數／GitHub Secrets，嚴禁寫進程式碼。
+OFFICIAL_API_URL = "https://dsec.apigateway.data.gov.mo/public/KeyIndicator/Psychotherapist"
+OFFICIAL_MAX_DIFF_RATIO = 0.25
+
+
+def fetch_official_count(appcode, timeout=20):
+    """呼叫統計局 API，回傳 (年度字串, 人數)。失敗時拋出例外，由呼叫端轉成警告。"""
+    req = urllib.request.Request(
+        OFFICIAL_API_URL,
+        data=b"",
+        method="POST",
+        headers={"Authorization": f"APPCODE {appcode}"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    return parse_official_count(payload)
+
+
+def parse_official_count(payload):
+    """從 API 回應取出最新年度的 (periodString, 人數)。格式不符時拋 ValueError。"""
+    if not payload.get("success"):
+        raise ValueError(f"API 回報失敗: {payload.get('errorMessage')}")
+    values = (payload.get("value") or {}).get("values") or []
+    latest = None
+    for v in values:
+        m = re.match(r"^(\d{4})", str(v.get("periodString", "")))
+        try:
+            count = int(str(v.get("value", "")).replace(",", ""))
+        except ValueError:
+            continue  # 該年度無數值（如 "-"）則跳過
+        if m and (latest is None or int(m.group(1)) > latest[0]):
+            latest = (int(m.group(1)), v["periodString"], count)
+    if latest is None:
+        raise ValueError("API 回應中沒有可用的年度數值")
+    return latest[1], latest[2]
+
+
+def compare_official(local_count, official_count, period):
+    """比較本地與官方人數，回傳警告訊息清單（落差在容許範圍內時為空）。"""
+    if official_count <= 0:
+        return []
+    diff = local_count - official_count
+    if abs(diff) / official_count > OFFICIAL_MAX_DIFF_RATIO:
+        return [
+            f"治療師數 {local_count} 與統計局官方 {period} 人數 {official_count} "
+            f"相差 {diff:+d}（超過 {int(OFFICIAL_MAX_DIFF_RATIO * 100)}%），請確認名冊是否完整"
+        ]
+    return []
+
+
 def main():
     parser = argparse.ArgumentParser(description="校驗 data.json")
     parser.add_argument("--baseline", help="舊版 data.json 路徑，啟用資料漂移守衛")
+    parser.add_argument("--no-official", action="store_true",
+                        help="即使設定了 DSEC_APPCODE 也不與統計局官方人數比對")
     args = parser.parse_args()
 
     if not DATA.exists():
@@ -153,6 +217,18 @@ def main():
     if args.baseline:
         errors.extend(check_drift(args.baseline, therapists, locations))
 
+    # 6. 與統計局官方人數交叉比對（僅在有 DSEC_APPCODE 時執行，只發警告）
+    official_line = None
+    appcode = os.environ.get("DSEC_APPCODE", "").strip()
+    if appcode and not args.no_official:
+        try:
+            period, official = fetch_official_count(appcode)
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as e:
+            warnings.append(f"統計局官方人數 API 呼叫失敗，略過比對: {e}")
+        else:
+            official_line = f"  統計局官方心理治療師人數（{period}）: {official}"
+            warnings.extend(compare_official(len(therapists), official, period))
+
     # 報告
     print("=" * 56)
     print("  data.json 校驗報告")
@@ -161,6 +237,8 @@ def main():
     print(f"  治療師: {len(therapists)}  地點: {len(locations)}  關聯: {len(practices)}")
     geocoded = sum(1 for l in locations if l.get("lng") is not None)
     print(f"  已定位地點: {geocoded}/{len(locations)}")
+    if official_line:
+        print(official_line)
     print("-" * 56)
 
     if errors:
